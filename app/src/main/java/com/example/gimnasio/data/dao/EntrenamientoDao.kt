@@ -179,7 +179,6 @@ interface EntrenamientoDao {
         fechaFin: Long
     )
 
-    @Transaction
     @Query("""
         SELECT * FROM entrenamientos
         WHERE completado = 1

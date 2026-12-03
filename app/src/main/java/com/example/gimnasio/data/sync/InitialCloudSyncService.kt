@@ -35,7 +35,13 @@ class InitialCloudSyncService(
         val db = database.openHelper.writableDatabase
 
         val localHasData = hasLocalData(db)
-        val remotePayload = runCatching { cloudSnapshotRepository.getSnapshot(userId) }.getOrNull()
+        val remoteResult = runCatching { cloudSnapshotRepository.getSnapshot(userId) }
+        if (remoteResult.isFailure) {
+            // No se ha podido leer la nube y no hay copia local: no sabemos qué contiene, así que
+            // no se restaura ni se sube nada. Se reintentará en la siguiente sincronización.
+            return
+        }
+        val remotePayload = remoteResult.getOrNull()
 
         val remoteTablesContent = remotePayload?.let { extractTablesJson(it) }
         val remoteHash = remoteTablesContent?.let { calculateHash(it) }
@@ -62,7 +68,8 @@ class InitialCloudSyncService(
             }
 
             // Caso 3: El contenido local ha cambiado y lo remoto sigue igual que nuestra última sincronización
-            localHash != remoteHash -> {
+            // Nunca se sube una base de datos local vacía: sobrescribiría con "nada" la copia de la nube.
+            localHasData && localHash != remoteHash -> {
                 val success = runCatching {
                     cloudSnapshotRepository.saveSnapshot(userId = userId, payload = localPayload)
                 }.isSuccess

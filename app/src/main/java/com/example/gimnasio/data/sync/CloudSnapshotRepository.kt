@@ -75,20 +75,35 @@ class HybridCloudSnapshotRepository(
 
         if (!remoteSaved) {
             localRepository.saveSnapshot(userId, payload)
+            // Avisar del fallo. Si no, syncIfNeeded da la subida por buena, avanza el hash de
+            // "última sincronización" y en la siguiente sincronización restaura el remoto
+            // (antiguo) por encima de los datos locales: se perdería lo último guardado.
+            throw IllegalStateException("No se pudo guardar el snapshot en Firestore")
         }
     }
 
     override suspend fun getSnapshot(userId: String): String? {
-        val remotePayload = runCatching {
+        val remoteResult = runCatching {
             firebaseRepository.getSnapshot(userId)
-        }.getOrNull()
+        }
+        val remotePayload = remoteResult.getOrNull()
 
         if (!remotePayload.isNullOrBlank()) {
             localRepository.saveSnapshot(userId, remotePayload)
             return remotePayload
         }
 
-        return localRepository.getSnapshot(userId)
+        val localCopy = localRepository.getSnapshot(userId)
+
+        // Si la lectura FALLÓ (no es que no exista el documento) y no hay copia local, no sabemos
+        // qué hay en la nube. Devolver null significaría "no hay datos remotos" y la
+        // sincronización podría subir lo local por encima de la copia de la nube.
+        if (remoteResult.isFailure && localCopy.isNullOrBlank()) {
+            throw remoteResult.exceptionOrNull()
+                ?: IllegalStateException("No se pudo leer el snapshot de Firestore")
+        }
+
+        return localCopy
     }
 }
 
