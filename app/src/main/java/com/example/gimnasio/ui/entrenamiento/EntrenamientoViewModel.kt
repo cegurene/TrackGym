@@ -248,25 +248,29 @@ class EntrenamientoViewModel(
                 return@launch
             }
 
-            // Finalización normal
-            val rutinaId = entrenamientoDao.getRutinaIdByEntrenamientoId(entrenamientoId)
+            // Finalización normal: estado + nombre numerado en UNA transacción. Antes eran 4
+            // escrituras sueltas: el entrenamiento aparecía en el histórico con el nombre antiguo
+            // y, si la app moría en medio, se quedaba sin numerar. Además, un único re-emit.
+            database.withTransaction {
+                val rutinaId = entrenamientoDao.getRutinaIdByEntrenamientoId(entrenamientoId)
 
-            entrenamientoDao.marcarComoCompletado(
-                entrenamientoId,
-                System.currentTimeMillis()
-            )
-
-            if (rutinaId != null) {
-                val nombreRutina = entrenamientoDao.getNombreRutinaById(rutinaId)
-                    ?: "Entrenamiento"
-
-                val numeroEntrenamiento =
-                    entrenamientoDao.countCompletadosByRutinaId(rutinaId)
-
-                entrenamientoDao.renombrarEntrenamiento(
+                entrenamientoDao.marcarComoCompletado(
                     entrenamientoId,
-                    "${nombreRutina.trim()} -> $numeroEntrenamiento"
+                    System.currentTimeMillis()
                 )
+
+                if (rutinaId != null) {
+                    val nombreRutina = entrenamientoDao.getNombreRutinaById(rutinaId)
+                        ?: "Entrenamiento"
+
+                    val numeroEntrenamiento =
+                        entrenamientoDao.countCompletadosByRutinaId(rutinaId)
+
+                    entrenamientoDao.renombrarEntrenamiento(
+                        entrenamientoId,
+                        "${nombreRutina.trim()} -> $numeroEntrenamiento"
+                    )
+                }
             }
 
             cloudSyncCoordinator.syncNow()

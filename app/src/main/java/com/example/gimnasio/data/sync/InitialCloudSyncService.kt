@@ -9,6 +9,11 @@ import com.example.gimnasio.data.GymDatabase
 import com.example.gimnasio.data.preferences.AccountPreferencesRepository
 import com.example.gimnasio.data.preferences.AccountSession
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -29,7 +34,33 @@ class InitialCloudSyncService(
         "series"
     )
 
+    private companion object {
+        // Compartido por todas las instancias: login, arranque y cambios de datos pueden pedir
+        // una sincronización casi a la vez, y solo debe haber una en marcha.
+        val syncMutex = Mutex()
+    }
+
+    /**
+     * Punto de entrada único. Siempre se ejecuta fuera del hilo principal (volcado de tablas,
+     * JSON, SHA-256 y restauración eran trabajo de CPU/disco en el hilo de la UI), de una en una,
+     * y un fallo inesperado nunca tumba la app: se registra y se reintenta en la siguiente
+     * sincronización.
+     */
     suspend fun syncIfNeeded(session: AccountSession) {
+        withContext(Dispatchers.IO) {
+            syncMutex.withLock {
+                try {
+                    syncIfNeededInternal(session)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("InitialCloudSync", "Fallo inesperado al sincronizar", e)
+                }
+            }
+        }
+    }
+
+    private suspend fun syncIfNeededInternal(session: AccountSession) {
         val loggedSession = session as? AccountSession.LoggedIn ?: return
         val userId = resolveUserId(loggedSession)
         val db = database.openHelper.writableDatabase
