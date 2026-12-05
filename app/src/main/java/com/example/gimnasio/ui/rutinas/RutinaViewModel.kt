@@ -125,7 +125,7 @@ class RutinaViewModel(application: Application) : ViewModel() {
                 }
 
                 rutinaDao.insert(RutinaEntity(nombre = nombreNormalizado))
-                cloudSyncCoordinator.syncNow()
+                cloudSyncCoordinator.requestSync()
                 onResult(NombreOperacionResultado.OK)
             } catch (_: SQLiteConstraintException) {
                 onResult(NombreOperacionResultado.DUPLICADO)
@@ -154,7 +154,7 @@ class RutinaViewModel(application: Application) : ViewModel() {
             }
 
             if (resultado == BorrarRutinaResultado.OK) {
-                cloudSyncCoordinator.syncNow()
+                cloudSyncCoordinator.requestSync()
             }
 
             onResult(resultado)
@@ -180,7 +180,7 @@ class RutinaViewModel(application: Application) : ViewModel() {
                 }
 
                 rutinaDao.updateNombre(id, nombreNormalizado)
-                cloudSyncCoordinator.syncNow()
+                cloudSyncCoordinator.requestSync()
                 onResult(NombreOperacionResultado.OK)
             } catch (_: SQLiteConstraintException) {
                 onResult(NombreOperacionResultado.DUPLICADO)
@@ -208,14 +208,14 @@ class RutinaViewModel(application: Application) : ViewModel() {
                     orden = maxOrden + 1
                 )
             )
-            cloudSyncCoordinator.syncNow()
+            cloudSyncCoordinator.requestSync()
         }
     }
 
     fun quitarEjercicioDeRutina(rutinaId: Long, ejercicioId: Long) {
         viewModelScope.launch {
             rutinaEjercicioDao.delete(rutinaId, ejercicioId)
-            cloudSyncCoordinator.syncNow()
+            cloudSyncCoordinator.requestSync()
         }
     }
 
@@ -240,7 +240,7 @@ class RutinaViewModel(application: Application) : ViewModel() {
                 otro.ejercicio.id,
                 actual.orden
             )
-            cloudSyncCoordinator.syncNow()
+            cloudSyncCoordinator.requestSync()
         }
     }
 

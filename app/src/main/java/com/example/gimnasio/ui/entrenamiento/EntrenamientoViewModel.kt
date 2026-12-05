@@ -103,7 +103,6 @@ class EntrenamientoViewModel(
     fun eliminarEjercicio(entrenamientoEjercicioId: Long) {
         viewModelScope.launch {
             entrenamientoDao.deleteEjercicioDeEntrenamiento(entrenamientoEjercicioId)
-            cloudSyncCoordinator.syncNow()
         }
     }
 
@@ -140,7 +139,6 @@ class EntrenamientoViewModel(
 
             serieDao.insert(serieInicial)
             sincronizarEstadoEjercicio(entrenamientoEjercicioId)
-            cloudSyncCoordinator.syncNow()
         }
     }
 
@@ -151,7 +149,6 @@ class EntrenamientoViewModel(
         viewModelScope.launch {
             entrenamientoDao.updateOrden(actual.entrenamientoEjercicio.id, otro.entrenamientoEjercicio.orden)
             entrenamientoDao.updateOrden(otro.entrenamientoEjercicio.id, actual.entrenamientoEjercicio.orden)
-            cloudSyncCoordinator.syncNow()
         }
     }
 
@@ -215,8 +212,8 @@ class EntrenamientoViewModel(
 
     fun cancelarEntrenamiento(onCancelado: () -> Unit) {
         viewModelScope.launch {
+            // Un entrenamiento en curso no se sincroniza con la nube: no hay nada que subir.
             entrenamientoDao.deleteEntrenamiento(entrenamientoId)
-            cloudSyncCoordinator.syncNow()
             onCancelado()
         }
     }
@@ -273,7 +270,8 @@ class EntrenamientoViewModel(
                 }
             }
 
-            cloudSyncCoordinator.syncNow()
+            // La subida arranca ya pero en segundo plano: el usuario no espera a la red.
+            cloudSyncCoordinator.requestSyncNow()
             onFinalizado()
         }
     }

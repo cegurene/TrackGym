@@ -172,7 +172,7 @@ class EjercicioViewModel(
                         musculos = listOf(musculoPrincipal)
                     )
                 )
-                cloudSyncCoordinator.syncNow()
+                cloudSyncCoordinator.requestSync()
                 onResult(NombreOperacionResultado.OK)
             } catch (_: SQLiteConstraintException) {
                 onResult(NombreOperacionResultado.DUPLICADO)
@@ -203,7 +203,7 @@ class EjercicioViewModel(
             }
 
             if (resultado == BorrarEjercicioResultado.OK) {
-                cloudSyncCoordinator.syncNow()
+                cloudSyncCoordinator.requestSync()
             }
 
             onResult(resultado)
@@ -232,7 +232,7 @@ class EjercicioViewModel(
                     id = id,
                     nuevoNombre = nombreNormalizado
                 )
-                cloudSyncCoordinator.syncNow()
+                cloudSyncCoordinator.requestSync()
                 onResult(NombreOperacionResultado.OK)
             } catch (_: SQLiteConstraintException) {
                 onResult(NombreOperacionResultado.DUPLICADO)
@@ -245,7 +245,7 @@ class EjercicioViewModel(
 
         viewModelScope.launch {
             ejercicioDao.updateMusculos(id, musculoPrincipal.name)
-            cloudSyncCoordinator.syncNow()
+            cloudSyncCoordinator.requestSync()
         }
     }
 
@@ -341,7 +341,7 @@ class EjercicioViewModel(
     fun actualizarComentario(ejercicioId: Long, comentario: String?) {
         viewModelScope.launch {
             ejercicioDao.actualizarComentario(ejercicioId, comentario ?: "")
-            cloudSyncCoordinator.syncNow()
+            cloudSyncCoordinator.requestSync()
         }
     }
 

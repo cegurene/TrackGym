@@ -133,7 +133,7 @@ class HistoricoDetailViewModel(context: Context) : ViewModel() {
                 }
 
                 dao.renombrarEntrenamiento(id, nombreNormalizado)
-                cloudSyncCoordinator.syncNow()
+                cloudSyncCoordinator.requestSync()
                 onResult(NombreOperacionResultado.OK)
             } catch (_: SQLiteConstraintException) {
                 onResult(NombreOperacionResultado.DUPLICADO)
@@ -144,7 +144,7 @@ class HistoricoDetailViewModel(context: Context) : ViewModel() {
     fun borrarEntrenamiento(id: Long) {
         viewModelScope.launch {
             dao.deleteEntrenamiento(id)
-            cloudSyncCoordinator.syncNow()
+            cloudSyncCoordinator.requestSync()
         }
     }
 
@@ -215,7 +215,7 @@ class HistoricoDetailViewModel(context: Context) : ViewModel() {
                     }
                 }
 
-                cloudSyncCoordinator.syncNow()
+                cloudSyncCoordinator.requestSync()
                 onResult(true)
 
             } catch (_: Exception) {
@@ -274,7 +274,7 @@ class HistoricoDetailViewModel(context: Context) : ViewModel() {
                     nuevaFechaFin = nuevaFechaFin
                 )
 
-                cloudSyncCoordinator.syncNow()
+                cloudSyncCoordinator.requestSync()
                 onResult(true)
 
             } catch (_: Exception) {
@@ -343,7 +343,7 @@ class HistoricoDetailViewModel(context: Context) : ViewModel() {
                     )
                 }
 
-                cloudSyncCoordinator.syncNow()
+                cloudSyncCoordinator.requestSync()
                 onResult(true)
 
             } catch (_: Exception) {
@@ -381,7 +381,7 @@ class HistoricoDetailViewModel(context: Context) : ViewModel() {
 
                 dao.deleteEjercicioDeEntrenamiento(entrenamientoEjercicioId)
 
-                cloudSyncCoordinator.syncNow()
+                cloudSyncCoordinator.requestSync()
                 onResult(true)
 
             } catch (_: Exception) {
@@ -824,7 +824,7 @@ class HistoricoDetailViewModel(context: Context) : ViewModel() {
                     }
                 }
 
-                cloudSyncCoordinator.syncNow()
+                cloudSyncCoordinator.requestSync()
                 _borradoresSeries.value = emptyMap()
 
                 onResult(true)
