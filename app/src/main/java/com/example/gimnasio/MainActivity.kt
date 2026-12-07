@@ -81,7 +81,12 @@ class MainActivity : ComponentActivity() {
             }
             val scope = rememberCoroutineScope()
 
-            LaunchedEffect(isOnboardingCompleted, accountSession, initialCloudSyncService) {
+            // Clave estable: solo cambia al iniciar/cerrar sesión o cambiar de cuenta. Con la sesión
+            // completa como clave, cada sincronización (que actualiza lastSyncRemoteHash en DataStore)
+            // cambiaba la clave y relanzaba otra sincronización entera.
+            val syncSessionKey = (accountSession as? AccountSession.LoggedIn)?.email
+
+            LaunchedEffect(isOnboardingCompleted, syncSessionKey, initialCloudSyncService) {
                 if (isOnboardingCompleted) {
                     initialCloudSyncService?.syncIfNeeded(accountSession)
                 }

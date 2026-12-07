@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+import java.io.File
 import java.security.MessageDigest
 
 class InitialCloudSyncService(
@@ -24,6 +25,7 @@ class InitialCloudSyncService(
     private val accountPreferencesRepository: AccountPreferencesRepository,
     private val cloudSnapshotRepository: CloudSnapshotRepository = HybridCloudSnapshotRepository(context)
 ) {
+    private val appContext = context.applicationContext
     private val database = GymDatabase.getDatabase(context)
     private val tables = listOf(
         "rutinas",
@@ -93,8 +95,15 @@ class InitialCloudSyncService(
             // Caso 2: El contenido remoto ha cambiado desde la última vez (ej: edición manual en Firebase)
             // Priorizamos lo remoto para permitir correcciones manuales del usuario.
             remotePayload != null && remoteHash != null && remoteHash != lastSyncedHash -> {
-                if (restoreSnapshot(db, remotePayload)) {
-                    accountPreferencesRepository.updateLastSyncRemoteHash(remoteHash)
+                // Con un entrenamiento en curso NO se restaura: borraría todas las tablas, también
+                // el entrenamiento activo. Se aplaza a la primera sincronización posterior a
+                // finalizarlo o cancelarlo (y tampoco se sube nada mientras tanto).
+                if (!hasActiveWorkout(db)) {
+                    // Red de seguridad: copia de lo local antes de sobrescribirlo con lo remoto.
+                    if (localHasData) backupLocalBeforeRestore(localPayload)
+                    if (restoreSnapshot(db, remotePayload)) {
+                        accountPreferencesRepository.updateLastSyncRemoteHash(remoteHash)
+                    }
                 }
             }
 
@@ -143,8 +152,42 @@ class InitialCloudSyncService(
         }
     }
 
+    private fun hasActiveWorkout(db: SupportSQLiteDatabase): Boolean {
+        return db.query("SELECT 1 FROM entrenamientos WHERE completado = 0 LIMIT 1")
+            .use { it.moveToFirst() }
+    }
+
+    private fun backupLocalBeforeRestore(localPayload: String) {
+        runCatching {
+            val dir = appContext.filesDir
+            // Rotación: se conservan las 3 últimas copias (1 = la más reciente).
+            File(dir, "backup_before_restore_3.json").delete()
+            File(dir, "backup_before_restore_2.json").renameTo(File(dir, "backup_before_restore_3.json"))
+            File(dir, "backup_before_restore_1.json").renameTo(File(dir, "backup_before_restore_2.json"))
+            File(dir, "backup_before_restore_1.json").writeText(localPayload)
+        }
+    }
+
+    // Un entrenamiento EN CURSO no se sube a la nube (decisión de producto: vive solo en el móvil).
+    // Para quien no tiene entrenamiento activo el resultado es idéntico al anterior (mismo hash).
+    // OJO con el ORDER BY id: sin él SQLite puede recorrer `series` por índice y devolver las
+    // filas en otro orden, lo que cambiaría el JSON, el hash y forzaría una resubida completa.
+    private fun snapshotQuery(tableName: String): String = when (tableName) {
+        "entrenamientos" ->
+            "SELECT * FROM entrenamientos WHERE completado = 1 ORDER BY id"
+        "entrenamiento_ejercicio" ->
+            "SELECT * FROM entrenamiento_ejercicio WHERE entrenamientoId IN " +
+                    "(SELECT id FROM entrenamientos WHERE completado = 1) ORDER BY id"
+        "series" ->
+            "SELECT * FROM series WHERE entrenamientoEjercicioId IN " +
+                    "(SELECT ee.id FROM entrenamiento_ejercicio ee " +
+                    "JOIN entrenamientos e ON e.id = ee.entrenamientoId WHERE e.completado = 1) " +
+                    "ORDER BY id"
+        else -> "SELECT * FROM $tableName"
+    }
+
     private fun dumpTableAsJson(db: SupportSQLiteDatabase, tableName: String): String {
-        val cursor = db.query("SELECT * FROM $tableName")
+        val cursor = db.query(snapshotQuery(tableName))
         cursor.use { c ->
             val columnNames = c.columnNames
             val builder = StringBuilder("[")
