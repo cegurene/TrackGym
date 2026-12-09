@@ -64,7 +64,13 @@ class InitialCloudSyncService(
 
     private suspend fun syncIfNeededInternal(session: AccountSession) {
         val loggedSession = session as? AccountSession.LoggedIn ?: return
-        val userId = resolveUserId(loggedSession)
+        val userId = resolveUserId()
+        if (userId == null) {
+            // Sesión local sin usuario de Firebase (p. ej. tras restaurar la app en otro móvil):
+            // no se sincroniza hasta que se vuelva a iniciar sesión.
+            Log.w("InitialCloudSync", "Sin usuario de Firebase Auth: no se sincroniza")
+            return
+        }
         val db = database.openHelper.writableDatabase
 
         val localHasData = hasLocalData(db)
@@ -289,13 +295,13 @@ class InitialCloudSyncService(
         }
     }
 
-    private fun resolveUserId(session: AccountSession.LoggedIn): String {
-        val firebaseUserId = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
-        return if (!firebaseUserId.isNullOrBlank()) {
-            firebaseUserId
-        } else {
-            session.email.replace("[^a-z0-9_]".toRegex(), "_")
-        }
+    // Solo se sincroniza con el UID de Firebase Auth, que es lo que comprueban las reglas de
+    // Firestore (request.auth.uid == userId). Antes, sin usuario de Firebase, se inventaba un id a
+    // partir del email, que podía colisionar entre cuentas ("a.b@x" y "a_b@x" daban el mismo id).
+    private fun resolveUserId(): String? {
+        return runCatching { FirebaseAuth.getInstance().currentUser?.uid }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
     }
 }
 
