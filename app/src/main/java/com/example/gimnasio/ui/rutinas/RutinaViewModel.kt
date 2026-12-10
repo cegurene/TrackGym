@@ -256,66 +256,73 @@ class RutinaViewModel(application: Application) : ViewModel() {
                 return@launch
             }
 
-            // 1️⃣ Comprobar si ya existe entrenamiento activo
-            val activo = entrenamientoDao.getEntrenamientoActivo()
+            // Comprobar que no hay entrenamiento activo Y crear el nuevo, todo en UNA transacción.
+            // Antes eran ~19 operaciones sueltas (con 6 ejercicios): el entrenamiento era visible
+            // a medias y, con un doble toque, dos llamadas podían pasar la comprobación a la vez
+            // y crear dos entrenamientos activos. Room ejecuta las transacciones de una en una.
+            val entrenamientoId = database.withTransaction {
+                // 1️⃣ Comprobar si ya existe entrenamiento activo
+                val activo = entrenamientoDao.getEntrenamientoActivo()
 
-            if (activo != null) {
-                onNavigate(activo.id)
-                return@launch
-            }
-
-            val nombreRutina = entrenamientoDao.getNombreRutinaById(rutinaId)?.trim().orEmpty()
-            val completadosRutina = entrenamientoDao.countCompletadosByRutinaId(rutinaId)
-            val nombreEntrenamiento = if (nombreRutina.isNotBlank()) {
-                "$nombreRutina -> ${completadosRutina + 1}"
-            } else {
-                "Entrenamiento"
-            }
-
-            // 2️⃣ Crear nuevo entrenamiento
-            val nuevoId = entrenamientoDao.insert(
-                EntrenamientoEntity(
-                    rutinaId = rutinaId,
-                    nombre = nombreEntrenamiento,
-                    fechaInicio = System.currentTimeMillis(),
-                    fechaFin = null,
-                    completado = false
-                )
-            )
-            // 3️⃣ Copiar ejercicios y crear 1 serie inicial por cada uno
-            ejerciciosRutina.forEach { ejercicioRutina ->
-                val entrenamientoEjercicioId = entrenamientoDao.insertEjercicioDeEntrenamiento(
-                    EntrenamientoEjercicioEntity(
-                        entrenamientoId = nuevoId,
-                        ejercicioId = ejercicioRutina.ejercicioId,
-                        orden = ejercicioRutina.orden
-                    )
-                )
-
-                val esCardio = ejercicioDao
-                    .getById(ejercicioRutina.ejercicioId)
-                    ?.musculos
-                    ?.contains(Musculo.CARDIO) == true
-
-                val serieInicial = if (esCardio) {
-                    SerieEntity(
-                        entrenamientoEjercicioId = entrenamientoEjercicioId,
-                        tiempo = 0,
-                        intensidad = 0
-                    )
-                } else {
-                    SerieEntity(
-                        entrenamientoEjercicioId = entrenamientoEjercicioId,
-                        peso = 0f,
-                        repeticiones = 0
-                    )
+                if (activo != null) {
+                    return@withTransaction activo.id
                 }
 
-                serieDao.insert(serieInicial)
+                val nombreRutina = entrenamientoDao.getNombreRutinaById(rutinaId)?.trim().orEmpty()
+                val completadosRutina = entrenamientoDao.countCompletadosByRutinaId(rutinaId)
+                val nombreEntrenamiento = if (nombreRutina.isNotBlank()) {
+                    "$nombreRutina -> ${completadosRutina + 1}"
+                } else {
+                    "Entrenamiento"
+                }
+
+                // 2️⃣ Crear nuevo entrenamiento
+                val nuevoId = entrenamientoDao.insert(
+                    EntrenamientoEntity(
+                        rutinaId = rutinaId,
+                        nombre = nombreEntrenamiento,
+                        fechaInicio = System.currentTimeMillis(),
+                        fechaFin = null,
+                        completado = false
+                    )
+                )
+                // 3️⃣ Copiar ejercicios y crear 1 serie inicial por cada uno
+                ejerciciosRutina.forEach { ejercicioRutina ->
+                    val entrenamientoEjercicioId = entrenamientoDao.insertEjercicioDeEntrenamiento(
+                        EntrenamientoEjercicioEntity(
+                            entrenamientoId = nuevoId,
+                            ejercicioId = ejercicioRutina.ejercicioId,
+                            orden = ejercicioRutina.orden
+                        )
+                    )
+
+                    val esCardio = ejercicioDao
+                        .getById(ejercicioRutina.ejercicioId)
+                        ?.musculos
+                        ?.contains(Musculo.CARDIO) == true
+
+                    val serieInicial = if (esCardio) {
+                        SerieEntity(
+                            entrenamientoEjercicioId = entrenamientoEjercicioId,
+                            tiempo = 0,
+                            intensidad = 0
+                        )
+                    } else {
+                        SerieEntity(
+                            entrenamientoEjercicioId = entrenamientoEjercicioId,
+                            peso = 0f,
+                            repeticiones = 0
+                        )
+                    }
+
+                    serieDao.insert(serieInicial)
+                }
+
+                nuevoId
             }
 
             // 4️⃣ Navegar
-            onNavigate(nuevoId)
+            onNavigate(entrenamientoId)
         }
     }
 

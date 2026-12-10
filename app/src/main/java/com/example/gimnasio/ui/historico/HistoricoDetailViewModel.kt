@@ -66,51 +66,58 @@ class HistoricoDetailViewModel(context: Context) : ViewModel() {
     ) {
         viewModelScope.launch {
 
-            val activo = dao.getEntrenamientoActivo()
-            if (activo != null) return@launch
+            // Comprobar que no hay entrenamiento activo Y crear la repetición, en UNA transacción
+            // (mismo motivo que al iniciar un entrenamiento: sin estados a medias ni dobles activos).
+            // Devuelve null si ya había uno activo.
+            val nuevoId = database.withTransaction {
+                val activo = dao.getEntrenamientoActivo()
+                if (activo != null) return@withTransaction null
 
-            val nuevoId = dao.insert(
-                EntrenamientoEntity(
-                    rutinaId = entrenamiento.entrenamiento.rutinaId,
-                    fechaInicio = System.currentTimeMillis(),
-                    nombre = entrenamiento.entrenamiento.nombre + " (Repetición)",
-                    fechaFin = null,
-                    completado = false
-                )
-            )
-
-            // Replica la secuencia real del histórico, aunque difiera de la rutina base.
-            val ejerciciosOrdenados = entrenamiento.ejercicios
-                .sortedBy { it.entrenamientoEjercicio.orden }
-
-            ejerciciosOrdenados.forEachIndexed { index, item ->
-                val entrenamientoEjercicioId = dao.insertEjercicioDeEntrenamiento(
-                    EntrenamientoEjercicioEntity(
-                        entrenamientoId = nuevoId,
-                        ejercicioId = item.entrenamientoEjercicio.ejercicioId,
-                        orden = index
+                val nuevoId = dao.insert(
+                    EntrenamientoEntity(
+                        rutinaId = entrenamiento.entrenamiento.rutinaId,
+                        fechaInicio = System.currentTimeMillis(),
+                        nombre = entrenamiento.entrenamiento.nombre + " (Repetición)",
+                        fechaFin = null,
+                        completado = false
                     )
                 )
 
-                val esCardio = item.ejercicio.musculos.contains(Musculo.CARDIO)
-                val serieInicial = if (esCardio) {
-                    SerieEntity(
-                        entrenamientoEjercicioId = entrenamientoEjercicioId,
-                        tiempo = 0,
-                        intensidad = 0
+                // Replica la secuencia real del histórico, aunque difiera de la rutina base.
+                val ejerciciosOrdenados = entrenamiento.ejercicios
+                    .sortedBy { it.entrenamientoEjercicio.orden }
+
+                ejerciciosOrdenados.forEachIndexed { index, item ->
+                    val entrenamientoEjercicioId = dao.insertEjercicioDeEntrenamiento(
+                        EntrenamientoEjercicioEntity(
+                            entrenamientoId = nuevoId,
+                            ejercicioId = item.entrenamientoEjercicio.ejercicioId,
+                            orden = index
+                        )
                     )
-                } else {
-                    SerieEntity(
-                        entrenamientoEjercicioId = entrenamientoEjercicioId,
-                        peso = 0f,
-                        repeticiones = 0
-                    )
+
+                    val esCardio = item.ejercicio.musculos.contains(Musculo.CARDIO)
+                    val serieInicial = if (esCardio) {
+                        SerieEntity(
+                            entrenamientoEjercicioId = entrenamientoEjercicioId,
+                            tiempo = 0,
+                            intensidad = 0
+                        )
+                    } else {
+                        SerieEntity(
+                            entrenamientoEjercicioId = entrenamientoEjercicioId,
+                            peso = 0f,
+                            repeticiones = 0
+                        )
+                    }
+
+                    serieDao.insert(serieInicial)
                 }
 
-                serieDao.insert(serieInicial)
+                nuevoId
             }
 
-            onNavigate(nuevoId)
+            if (nuevoId != null) onNavigate(nuevoId)
         }
     }
 

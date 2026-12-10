@@ -45,25 +45,29 @@ class EntrenamientoViewModel(
 
     fun añadirSerie(entrenamientoEjercicioId: Long, esCardio: Boolean) {
         viewModelScope.launch {
-            if (esCardio) {
-                serieDao.insert(
-                    SerieEntity(
-                        entrenamientoEjercicioId = entrenamientoEjercicioId,
-                        tiempo = 0,
-                        intensidad = 0
+            // Insertar la serie y recalcular el estado del ejercicio en UNA transacción: un único
+            // re-emit de los Flow y el ejercicio nunca queda con un estado desfasado.
+            database.withTransaction {
+                if (esCardio) {
+                    serieDao.insert(
+                        SerieEntity(
+                            entrenamientoEjercicioId = entrenamientoEjercicioId,
+                            tiempo = 0,
+                            intensidad = 0
+                        )
                     )
-                )
-            } else {
-                serieDao.insert(
-                    SerieEntity(
-                        entrenamientoEjercicioId = entrenamientoEjercicioId,
-                        peso = 0f,
-                        repeticiones = 0
+                } else {
+                    serieDao.insert(
+                        SerieEntity(
+                            entrenamientoEjercicioId = entrenamientoEjercicioId,
+                            peso = 0f,
+                            repeticiones = 0
+                        )
                     )
-                )
-            }
+                }
 
-            sincronizarEstadoEjercicio(entrenamientoEjercicioId)
+                sincronizarEstadoEjercicio(entrenamientoEjercicioId)
+            }
         }
     }
 
@@ -89,13 +93,15 @@ class EntrenamientoViewModel(
 
     fun eliminarSerie(serieId: Long) {
         viewModelScope.launch {
-            val entrenamientoEjercicioId = entrenamientoDao
-                .getEntrenamientoEjercicioIdBySerieId(serieId)
+            database.withTransaction {
+                val entrenamientoEjercicioId = entrenamientoDao
+                    .getEntrenamientoEjercicioIdBySerieId(serieId)
 
-            entrenamientoDao.deleteSerie(serieId)
+                entrenamientoDao.deleteSerie(serieId)
 
-            if (entrenamientoEjercicioId != null) {
-                sincronizarEstadoEjercicio(entrenamientoEjercicioId)
+                if (entrenamientoEjercicioId != null) {
+                    sincronizarEstadoEjercicio(entrenamientoEjercicioId)
+                }
             }
         }
     }
@@ -108,37 +114,41 @@ class EntrenamientoViewModel(
 
     fun añadirEjercicioAlEntrenamiento(ejercicioId: Long) {
         viewModelScope.launch {
-            val nuevoOrden = (entrenamientoDao.getMaxOrden(entrenamientoId) ?: -1) + 1
+            // Todo en UNA transacción, incluida la lectura del orden máximo: antes dos toques
+            // rápidos podían leer el mismo máximo y dejar dos ejercicios con el mismo orden.
+            database.withTransaction {
+                val nuevoOrden = (entrenamientoDao.getMaxOrden(entrenamientoId) ?: -1) + 1
 
-            val esCardio = ejercicioDao
-                .getById(ejercicioId)
-                ?.musculos
-                ?.contains(Musculo.CARDIO) == true
+                val esCardio = ejercicioDao
+                    .getById(ejercicioId)
+                    ?.musculos
+                    ?.contains(Musculo.CARDIO) == true
 
-            val entrenamientoEjercicioId = entrenamientoDao.insertEjercicioDeEntrenamiento(
-                EntrenamientoEjercicioEntity(
-                    entrenamientoId = entrenamientoId,
-                    ejercicioId = ejercicioId,
-                    orden = nuevoOrden
+                val entrenamientoEjercicioId = entrenamientoDao.insertEjercicioDeEntrenamiento(
+                    EntrenamientoEjercicioEntity(
+                        entrenamientoId = entrenamientoId,
+                        ejercicioId = ejercicioId,
+                        orden = nuevoOrden
+                    )
                 )
-            )
 
-            val serieInicial = if (esCardio) {
-                SerieEntity(
-                    entrenamientoEjercicioId = entrenamientoEjercicioId,
-                    tiempo = 0,
-                    intensidad = 0
-                )
-            } else {
-                SerieEntity(
-                    entrenamientoEjercicioId = entrenamientoEjercicioId,
-                    peso = 0f,
-                    repeticiones = 0
-                )
+                val serieInicial = if (esCardio) {
+                    SerieEntity(
+                        entrenamientoEjercicioId = entrenamientoEjercicioId,
+                        tiempo = 0,
+                        intensidad = 0
+                    )
+                } else {
+                    SerieEntity(
+                        entrenamientoEjercicioId = entrenamientoEjercicioId,
+                        peso = 0f,
+                        repeticiones = 0
+                    )
+                }
+
+                serieDao.insert(serieInicial)
+                sincronizarEstadoEjercicio(entrenamientoEjercicioId)
             }
-
-            serieDao.insert(serieInicial)
-            sincronizarEstadoEjercicio(entrenamientoEjercicioId)
         }
     }
 
@@ -147,8 +157,11 @@ class EntrenamientoViewModel(
         otro: EntrenamientoEjercicioConSeries
     ) {
         viewModelScope.launch {
-            entrenamientoDao.updateOrden(actual.entrenamientoEjercicio.id, otro.entrenamientoEjercicio.orden)
-            entrenamientoDao.updateOrden(otro.entrenamientoEjercicio.id, actual.entrenamientoEjercicio.orden)
+            // El intercambio de orden es atómico: o se hacen las dos escrituras o ninguna.
+            database.withTransaction {
+                entrenamientoDao.updateOrden(actual.entrenamientoEjercicio.id, otro.entrenamientoEjercicio.orden)
+                entrenamientoDao.updateOrden(otro.entrenamientoEjercicio.id, actual.entrenamientoEjercicio.orden)
+            }
         }
     }
 
